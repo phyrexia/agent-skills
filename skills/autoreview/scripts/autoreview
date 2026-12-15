@@ -11887,12 +11887,13 @@ def write_json_temp(data: dict[str, Any], temp_root: Path) -> Path:
     return Path(handle.name)
 
 
-def toml_quoted_key_segment(value: str) -> str:
-    return json.dumps(value)
+def toml_string(value: str) -> str:
+    # TOML rejects JSON surrogate escapes and requires DEL to be escaped.
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", r"\u007f")
 
 
 def toml_inline_string_table(values: dict[str, str]) -> str:
-    entries = ", ".join(f"{key}={json.dumps(value)}" for key, value in sorted(values.items()))
+    entries = ", ".join(f"{key}={toml_string(value)}" for key, value in sorted(values.items()))
     return "{" + entries + "}"
 
 
@@ -11906,9 +11907,9 @@ def codex_config_isolation_flags(repo: Path, runtime_root: Path) -> list[str]:
         "-c",
         "project_doc_max_bytes=0",
         "-c",
-        f"sqlite_home={json.dumps(str(state_home.resolve()))}",
+        f"sqlite_home={toml_string(str(state_home.resolve()))}",
         "-c",
-        f"log_dir={json.dumps(str(log_dir.resolve()))}",
+        f"log_dir={toml_string(str(log_dir.resolve()))}",
         "-c",
         "features.shell_snapshot=false",
         "-c",
@@ -11920,7 +11921,8 @@ def codex_config_isolation_flags(repo: Path, runtime_root: Path) -> list[str]:
         "-c",
         "skills.config=[]",
         "-c",
-        f"projects.{toml_quoted_key_segment(str(repo.resolve()))}.trust_level=\"untrusted\"",
+        # Codex splits override keys on dots; keep the literal path in the value.
+        f'projects={{{toml_string(str(repo.resolve()))}={{trust_level="untrusted"}}}}',
         "-c",
         'shell_environment_policy.inherit="core"',
         "-c",
@@ -14519,7 +14521,7 @@ def self_test_engine_isolation() -> int:
             if str(repo) in codex_argv:
                 raise SystemExit("codex isolation self-test failed: hostile repo granted to tools")
             expected_project_override = (
-                f"projects.{toml_quoted_key_segment(str(codex_cwd))}.trust_level=\"untrusted\""
+                f'projects={{{toml_string(str(codex_cwd))}={{trust_level="untrusted"}}}}'
             )
             if expected_project_override not in codex_argv:
                 raise SystemExit("codex isolation self-test failed: isolated project override missing")
