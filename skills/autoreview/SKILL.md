@@ -423,6 +423,8 @@ Amp cloud/orb agent execution is deliberately unsupported. In current Amp CLI be
 
 Codex uses a named permission profile that grants read access only to an empty temporary workspace. This is narrower than repository-root access, which would expose ignored credentials, and narrower than the legacy `read-only` sandbox, which permits reads across the host filesystem.
 
+Codex isolation overrides preserve dotted and Unicode workspace and runtime paths when encoded as TOML.
+
 ### Session stores
 
 | Engine | Effective store during review | Retention |

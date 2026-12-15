@@ -8608,6 +8608,40 @@ else:
         for key, value in self.helper["codex_tool_git_env"]().items():
             self.assertIn(f"{key}={json.dumps(value)}", set_flag)
 
+    def test_codex_isolation_overrides_round_trip_dotted_unicode_path(self) -> None:
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            try:
+                import tomli as tomllib
+            except ModuleNotFoundError:
+                self.skipTest("TOML parsing requires Python 3.11+ or tomli")
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            root = Path(tempdir)
+            repo = root / "repo.with.dots-🦞=value"
+            repo.mkdir()
+            runtime = root / "runtime.with.dots-🦞"
+            tool_env = {"GIT_CONFIG_VALUE_0": "value-🦞\x7f"}
+            with mock.patch.dict(self.helper["codex_config_isolation_flags"].__globals__, {
+                "codex_tool_git_env": lambda: tool_env,
+            }):
+                flags = self.helper["codex_config_isolation_flags"](repo, runtime)
+            self.assertEqual(flags[::2], ["-c"] * (len(flags) // 2))
+            parsed = {}
+            for flag in flags[1::2]:
+                # Codex splits the key before parsing the value as TOML.
+                key, value = flag.split("=", 1)
+                table = parsed
+                *parents, leaf = key.split(".")
+                for parent in parents:
+                    table = table.setdefault(parent, {})
+                table[leaf] = tomllib.loads(f"value={value}")["value"]
+            self.assertEqual(parsed["projects"], {str(repo.resolve()): {"trust_level": "untrusted"}})
+            self.assertEqual(parsed["sqlite_home"], str((runtime / "state").resolve()))
+            self.assertEqual(parsed["log_dir"], str((runtime / "log").resolve()))
+            self.assertEqual(parsed["shell_environment_policy"]["set"], tool_env)
+
     def test_safe_engine_env_excludes_repo_local_path_entries(self) -> None:
         old_path = os.environ.get("PATH", "")
         with tempfile.TemporaryDirectory() as tempdir:
